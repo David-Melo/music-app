@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>strudel.vj — live code × visuals</title>
+  <meta name="description" content="Live code music with Strudel and watch it as synesthetic WebGL visuals." />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/@strudel/web@1.3.0"></script>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <header id="topbar">
+    <div class="brand">strudel<span>.vj</span></div>
+    <div class="transport">
+      <button id="run" title="Run (Ctrl+Enter)">▶ run</button>
+      <button id="stop" title="Stop (Ctrl+.)">■ stop</button>
+      <button id="toggle-editor" title="Show/hide code (Esc)">⌨ code</button>
+    </div>
+    <div id="status">booting…</div>
+  </header>
+
+  <aside id="editor-panel">
+    <textarea id="editor" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+    <div class="hints">
+      <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> run</span>
+      <span><kbd>Ctrl</kbd>+<kbd>.</kbd> stop</span>
+      <span><kbd>Esc</kbd> hide code</span>
+      <a href="https://strudel.cc/workshop/first-sounds/" target="_blank" rel="noreferrer">learn strudel ↗</a>
+    </div>
+  </aside>
+
+  <div id="splash">
+    <div class="splash-inner">
+      <h1>strudel<span>.vj</span></h1>
+      <p>live code music · synesthetic visuals</p>
+      <button id="start">▶ start</button>
+      <p class="small">audio needs a click — that's the click.</p>
+    </div>
+  </div>
+
+  <div id="toast" hidden></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

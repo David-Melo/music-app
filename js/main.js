@@ -106,6 +106,9 @@ window.addEventListener('keydown', (e) => {
   if (mod && e.key === 'Enter') { e.preventDefault(); run(); }
   else if (mod && e.key === '.') { e.preventDefault(); stop(); }
   else if (e.key === 'Escape') { e.preventDefault(); toggleEditor(); }
+  else if (e.key.toLowerCase() === 'v' && e.target !== editor) {
+    status('preset: ' + viz.nextPreset());
+  }
 });
 
 // tab inserts two spaces instead of leaving the editor

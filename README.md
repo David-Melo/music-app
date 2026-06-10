@@ -15,6 +15,10 @@ Live code music with [Strudel](https://strudel.cc) (the JavaScript port of Tidal
 
 Events are queued by their scheduled audio-context time and only become visible when the audio clock reaches them, so visuals stay in sync with what you hear.
 
+## Visual presets
+
+The visualizer cycles through five looks — **nebula**, **kaleido**, **wormhole**, **neon grid** and **vortex** — so a long session keeps evolving. Switches happen *on the beat*: every 16 kicks the next preset crossfades in (or after ~20s for kickless patterns), and the kaleidoscope fold snaps exactly on the kick. Press `V` to jump to the next preset manually.
+
 ## Controls
 
 | Action | Key |
@@ -22,6 +26,7 @@ Events are queued by their scheduled audio-context time and only become visible 
 | Run code | `Ctrl`/`Cmd` + `Enter` |
 | Stop | `Ctrl`/`Cmd` + `.` |
 | Hide/show editor (VJ mode) | `Esc` |
+| Next visual preset | `V` |
 
 ## Run locally
 
@@ -42,6 +47,7 @@ It's a plain static site — upload `index.html`, `style.css` and `js/` to any s
 ## Tweaking the visuals
 
 - Event → effect mapping lives in `classify()` at the bottom of `js/visualizer.js`; add sample names there to change which bucket they hit.
+- Presets are plain parameter sets in the `PRESETS` array at the top of `js/visualizer.js` (kaleido segments, warp, tunnel, swirl, grid, stars, nebula/ring gain, hue spread, saturation, zoom) — add or reorder entries to make your own, and tune `KICKS_PER_PRESET` for faster/slower cycling.
 - The shader (`FRAG` in `js/visualizer.js`) gets per-event data as `u_evt[]` (age, type, intensity, pitch/random) plus smoothed `u_kick`/`u_snare`/`u_hat`/`u_bass`/`u_mid`/`u_high` envelopes — everything you need to invent new reactions.
 
 ## License note

@@ -7,6 +7,21 @@ const MAX_EVENTS = 24;
 
 export const TYPE = { KICK: 0, SNARE: 1, HAT: 2, TONE: 3 };
 
+// Visual presets cycled on the beat. Params map onto the u_style* uniforms:
+//   a: [kaleido segments, domain warp, tunnel mix, swirl]
+//   b: [grid, stars, nebula, spectrum ring]
+//   c: [hue spread, saturation, zoom]
+export const PRESETS = [
+  { name: 'nebula',    a: [0, 0.0, 0, 0.00], b: [0.0, 1.0, 1.00, 1.0], c: [1.0, 1.00, 1.00] },
+  { name: 'kaleido',   a: [6, 0.8, 0, 0.50], b: [0.0, 0.7, 1.15, 1.2], c: [1.6, 1.10, 0.80] },
+  { name: 'wormhole',  a: [0, 0.2, 1, 0.15], b: [0.4, 0.4, 0.90, 1.4], c: [1.2, 1.05, 1.00] },
+  { name: 'neon grid', a: [0, 0.0, 0, 0.00], b: [1.2, 0.5, 0.25, 1.1], c: [0.8, 1.15, 1.05] },
+  { name: 'vortex',    a: [0, 1.0, 0, 1.30], b: [0.0, 1.8, 0.80, 0.8], c: [1.4, 1.00, 0.90] },
+];
+
+const KICKS_PER_PRESET = 16;   // advance after this many kicks…
+const PRESET_MAX_SECONDS = 20; // …or this long, for kickless patterns
+
 const VERT = `
 attribute vec2 a_pos;
 void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
@@ -26,6 +41,11 @@ uniform float u_hat;
 uniform float u_tone;
 uniform float u_kicks;
 uniform sampler2D u_fft;
+
+// preset style params (crossfaded on the CPU, switched on the beat)
+uniform vec4 u_styleA; // x kaleido segments (0 = off), y domain warp, z tunnel mix, w swirl
+uniform vec4 u_styleB; // x grid, y stars, z nebula, w spectrum ring
+uniform vec4 u_styleC; // x hue spread, y saturation, z zoom
 
 #define N_EVENTS ${MAX_EVENTS}
 // per event: x = age in seconds (<0 = empty slot), y = type, z = intensity, w = param
@@ -71,31 +91,60 @@ void main() {
   float glitch = u_snare * step(0.72, hash12(vec2(floor(p.y * 36.0) + floor(u_time * 24.0), 3.7)));
   p.x += (slice - 0.5) * 0.13 * glitch;
 
+  // preset coordinate rig: zoom, swirl, kaleidoscope fold
+  p *= u_styleC.z;
+  float pr = length(p);
+  float rot = u_styleA.w * (u_time * 0.22 + pr * 1.7);
+  p = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * p;
+  if (u_styleA.x > 0.9) {
+    float m = TAU / u_styleA.x;
+    float ka = abs(mod(atan(p.y, p.x), m) - m * 0.5);
+    // off-center the folded wedge so radial features become petals
+    p = vec2(cos(ka), sin(ka)) * pr - vec2(0.22, 0.0);
+  }
+
   float r = length(p);
   float ang = atan(p.y, p.x);
   float a01 = abs(ang) / PI; // mirrored 0..1 around vertical axis
+  float hs = u_styleC.x;  // hue spread
+  float sat = u_styleC.y; // saturation scale
 
   // base hue drifts with time, jumps on every kick
   float hue = fract(u_time * 0.008 + u_kicks * 0.13);
 
-  // --- background nebula ---
+  // --- background nebula (warped / bent into a tunnel by the preset) ---
   vec2 q = p * 2.2 + vec2(u_time * 0.05, -u_time * 0.03);
+  q += u_styleA.y * 1.5 * (vec2(fbm(q * 1.4 + u_time * 0.07), fbm(q * 1.4 - u_time * 0.06)) - 0.5);
+  if (u_styleA.z > 0.001) {
+    vec2 tq = vec2(ang * 2.0 / PI, 0.55 / (r + 0.18) + u_time * 0.45) * 2.0;
+    q = mix(q, tq, u_styleA.z);
+  }
   float n = fbm(q + fbm(q + u_time * 0.02));
-  vec3 col = hsv2rgb(vec3(hue + n * 0.12, 0.7, 1.0))
-           * (0.05 + 0.18 * u_mid + 0.06 * u_bass + 0.08 * u_tone) * (n * n + 0.18);
-  col *= smoothstep(1.25, 0.3, r);
+  vec3 col = hsv2rgb(vec3(hue + n * 0.12 * hs, 0.7 * sat, 1.0))
+           * (0.05 + 0.18 * u_mid + 0.06 * u_bass + 0.08 * u_tone) * (n * n + 0.18)
+           * u_styleB.z;
+  col *= mix(smoothstep(1.25, 0.3, r), 0.15 + 0.85 * smoothstep(0.0, 0.3, r), u_styleA.z);
+
+  // --- neon perspective grid (depth rings rushing inward + radial spokes) ---
+  if (u_styleB.x > 0.001) {
+    float gz = 0.6 / (r + 0.12) + u_time * (1.1 + u_bass * 1.5);
+    float lines = pow(abs(sin(gz * TAU)), 14.0)
+                + pow(abs(cos(ang * 8.0)), 30.0) * smoothstep(0.12, 0.4, r);
+    col += hsv2rgb(vec3(hue + 0.45, 0.9 * sat, 1.0)) * lines * u_styleB.x
+         * (0.10 + u_bass * 0.45 + u_kick * 0.5) * smoothstep(0.06, 0.4, r);
+  }
 
   // --- circular spectrum ring ---
   float amp = texture2D(u_fft, vec2(mix(0.01, 0.65, a01), 0.5)).r;
   amp = pow(amp, 1.35);
   float ringR = 0.30 + 0.10 * amp + 0.06 * u_kick + 0.02 * u_bass;
   float dRing = abs(r - ringR);
-  vec3 ringCol = hsv2rgb(vec3(hue + 0.5 + a01 * 0.25, 0.8, 1.0));
-  col += ringCol * exp(-dRing * 90.0) * (0.15 + amp * 1.6);
+  vec3 ringCol = hsv2rgb(vec3(hue + 0.5 + a01 * 0.25 * hs, 0.8 * sat, 1.0));
+  col += ringCol * exp(-dRing * 90.0) * (0.15 + amp * 1.6) * u_styleB.w;
 
   // --- kick core ---
   float core = exp(-r * 7.0) * (0.22 + u_kick * 2.2 + u_bass * 0.5);
-  col += hsv2rgb(vec3(hue + 0.03, 0.55, 1.0)) * core;
+  col += hsv2rgb(vec3(hue + 0.03, 0.55 * sat, 1.0)) * core;
 
   // --- hi-hat starfield twinkle ---
   vec2 sp = p * 22.0;
@@ -105,7 +154,7 @@ void main() {
   if (star > 0.91) {
     float tw = hash12(cell + 7.0) * TAU;
     float s = exp(-dot(fr, fr) * 22.0) * max(0.0, sin(u_time * 8.0 + tw));
-    col += vec3(0.9, 0.95, 1.0) * s * (u_hat * 1.4 + u_high * 0.35);
+    col += vec3(0.9, 0.95, 1.0) * s * (u_hat * 1.4 + u_high * 0.35) * u_styleB.y;
   }
 
   // --- discrete events ---
@@ -192,6 +241,7 @@ export class Visualizer {
     for (const name of [
       'u_res', 'u_time', 'u_bass', 'u_mid', 'u_high',
       'u_kick', 'u_snare', 'u_hat', 'u_tone', 'u_kicks', 'u_fft',
+      'u_styleA', 'u_styleB', 'u_styleC',
     ]) {
       this.u[name] = gl.getUniformLocation(prog, name);
     }
@@ -216,6 +266,15 @@ export class Visualizer {
     this.env = { kick: 0, snare: 0, hat: 0, tone: 0 };
     this.bands = { bass: 0, mid: 0, high: 0 };
     this.kickCount = 0;
+
+    this.presetIndex = 0;
+    this.presetKicks = 0;
+    this.lastPresetSwitch = 0;
+    this.style = {
+      a: [...PRESETS[0].a],
+      b: [...PRESETS[0].b],
+      c: [...PRESETS[0].c, 0],
+    };
 
     this.audioCtx = null;
     this.getAnalyser = null;
@@ -249,6 +308,17 @@ export class Visualizer {
     if (!playing) this.pending.length = 0;
   }
 
+  // Advance to the next preset. Called on the audio clock (on a kick) so the
+  // look changes land on the beat; also bindable to a key for manual VJing.
+  nextPreset(now = this.audioCtx ? this.audioCtx.currentTime : performance.now() / 1000) {
+    this.presetIndex = (this.presetIndex + 1) % PRESETS.length;
+    this.presetKicks = 0;
+    this.lastPresetSwitch = now;
+    // the kaleidoscope fold can't crossfade smoothly, so it snaps on the beat
+    this.style.a[0] = PRESETS[this.presetIndex].a[0];
+    return PRESETS[this.presetIndex].name;
+  }
+
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.floor(this.canvas.clientWidth * dpr) || 1;
@@ -270,18 +340,30 @@ export class Visualizer {
 
   updateAudio(dt, now) {
     // pull events whose audio-clock time has arrived
+    let sawEvent = false;
     this.pending = this.pending.filter((ev) => {
       if (ev.t > now) return true;
       if (now - ev.t < 0.25) {
         this.active.push(ev);
+        sawEvent = true;
         const boost = ev.gain;
-        if (ev.type === TYPE.KICK) { this.env.kick = Math.max(this.env.kick, boost); this.kickCount++; }
+        if (ev.type === TYPE.KICK) {
+          this.env.kick = Math.max(this.env.kick, boost);
+          this.kickCount++;
+          this.presetKicks++;
+        }
         else if (ev.type === TYPE.SNARE) this.env.snare = Math.max(this.env.snare, boost);
         else if (ev.type === TYPE.HAT) this.env.hat = Math.max(this.env.hat, boost * 0.8);
         else this.env.tone = Math.max(this.env.tone, boost * 0.7);
       }
       return false; // too stale or just consumed
     });
+
+    // cycle the look on the beat: every N kicks, or on any event if the
+    // pattern has no kicks for a while
+    if (sawEvent && this.lastPresetSwitch === 0) this.lastPresetSwitch = now;
+    if (this.presetKicks >= KICKS_PER_PRESET) this.nextPreset(now);
+    else if (sawEvent && now - this.lastPresetSwitch > PRESET_MAX_SECONDS) this.nextPreset(now);
     this.active = this.active.filter((ev) => now - ev.t < 3);
     while (this.active.length > MAX_EVENTS) this.active.shift();
 
@@ -330,6 +412,15 @@ export class Visualizer {
     this.resize();
     this.updateAudio(dt, now);
 
+    // crossfade style params toward the current preset (~half a second)
+    const target = PRESETS[this.presetIndex];
+    const k = Math.min(1, dt * 4);
+    for (const key of ['a', 'b', 'c']) {
+      for (let i = 0; i < target[key].length; i++) {
+        this.style[key][i] += (target[key][i] - this.style[key][i]) * k;
+      }
+    }
+
     this.evtData.fill(-1);
     for (let i = 0; i < this.active.length; i++) {
       const ev = this.active[i];
@@ -349,6 +440,9 @@ export class Visualizer {
     gl.uniform1f(this.u.u_hat, this.env.hat);
     gl.uniform1f(this.u.u_tone, this.env.tone);
     gl.uniform1f(this.u.u_kicks, this.kickCount % 1024);
+    gl.uniform4fv(this.u.u_styleA, this.style.a);
+    gl.uniform4fv(this.u.u_styleB, this.style.b);
+    gl.uniform4fv(this.u.u_styleC, this.style.c);
     gl.uniform4fv(this.u.evt, this.evtData);
 
     gl.activeTexture(gl.TEXTURE0);
